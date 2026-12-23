@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Para ti</title>
+<style>
+  html, body { margin:0; height:100%; background:#050204; overflow:hidden; }
+  canvas { display:block; width:100%; height:100%; cursor:pointer; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ✏️ CAMBIA AQUÍ TU MENSAJE
+const MENSAJE = ["Para ti, mi amor", "estas rosas nunca se marchitan"];
+const VELOCIDAD = 1;   // 0.5 = más lento, 2 = más rápido
+
+const c = document.getElementById('c'), x = c.getContext('2d');
+const W = 600, H = 800, TAU = Math.PI * 2;
+
+let semilla = 7;
+const azar = (a=0, b=1) => a + (b-a) * ((semilla = semilla * 16807 % 2147483647) / 2147483647);
+const tramo = (t, ini, dur) => Math.max(0, Math.min(1, (t - ini) / dur));
+
+function curva(p0, p1, p2, p3, n=60) {
+  return Array.from({length:n+1}, (_, i) => {
+    const t = i/n, u = 1-t;
+    return [0,1].map(k => u*u*u*p0[k] + 3*u*u*t*p1[k] + 3*u*t*t*p2[k] + t*t*t*p3[k]);
+  });
+}
+
+// Traza solo una parte (p de 0 a 1) de una línea
+function trazar(pts, p, color, ancho) {
+  if (p <= 0) return;
+  const n = Math.max(1, Math.floor((pts.length-1) * p));
+  x.beginPath();
+  x.moveTo(...pts[0]);
+  for (let i=1; i<=n; i++) x.lineTo(...pts[i]);
+  x.strokeStyle = color; x.lineWidth = ancho; x.stroke();
+}
+
+function crearRosa(cx, cy, R, inicio) {
+  const petalos = [];
+  // cada capa: [radio, número de pétalos, amplitud de cada uno]
+  const capas = [[1,6,1.55],[.84,6,1.5],[.68,5,1.7],[.52,5,1.8],[.38,4,2.1],[.26,4,2.3],[.15,3,2.8]];
+  capas.forEach(([r, n, amp], capa) => {
+    const giro = azar(0, TAU);
+    for (let i=0; i<n; i++) {
+      const a = giro + i*TAU/n + azar(-.12,.12);
+      const rr = R*r*azar(.93,1.05);
+      const fondo = capa < 3 ? .12 : .55;   // forma de media luna en el centro
+      const borde = [], base = [];
+      for (let j=0; j<=40; j++) {
+        const s = j/40, ang = a + (s-.5)*amp;
+        const rad = rr * (.78 + .22*Math.pow(Math.sin(s*Math.PI), .45) + .025*Math.sin(s*TAU*2));
+        borde.push([cx + Math.cos(ang)*rad, cy + Math.sin(ang)*rad*.9]);
+        const rb = rr * (fondo + .2*Math.sin(s*Math.PI)*(capa < 3 ? 0 : 1));
+        base.push([cx + Math.cos(ang)*rb, cy + Math.sin(ang)*rb*.9]);
+      }
+      petalos.push({ pts:[...borde, ...base.reverse(), borde[0]], capa, rr, k: petalos.length });
+    }
+  });
+  return { cx, cy, R, inicio, petalos };
+}
+
+const rosas = [
+  crearRosa(375, 150, 120, 2.0),
+  crearRosa(180, 300, 125, 3.2),
+  crearRosa(385, 430, 145, 4.4),
+];
+
+const tallos = [
+  curva([270,810],[320,620],[350,350],[375,150]),
+  curva([290,810],[270,620],[250,430],[180,300]),
+  curva([260,810],[300,700],[350,560],[385,430]),
+];
+const hojas = [ [[280,680],[130,615],-1], [[292,710],[455,640],1] ];
+
+const zarcillos = rosas.flatMap(r => Array.from({length:7}, () => {
+  const a = azar(0,TAU), p = (d, g) => [r.cx + Math.cos(a+g)*r.R*d, r.cy + Math.sin(a+g)*r.R*d*.9];
+  return curva(p(.8,0), p(1.35,.15), p(1.3,.6), p(1.05,.45));
+}));
+const chispas = Array.from({length:45}, () => ({ x:azar(40,560), y:azar(30,720), r:azar(1,4), f:azar(0,TAU) }));
+
+function dibujarRosa(r, t) {
+  const t0 = t - r.inicio;
+  // 1) el contorno, del centro hacia afuera
+  const total = r.petalos.length;
+  r.petalos.forEach(p => {
+    const q = tramo(t0, (total - p.k) * .12, 1.6);
+    trazar(p.pts, q, 'rgba(230,150,190,.10)', 4);
+    trazar(p.pts, q, 'rgba(245,205,225,.55)', .7);
+  });
+  // 2) el color y los detalles, pétalo por pétalo
+  r.petalos.forEach(p => {
+    const q = tramo(t0, 5.5 + p.k * .16, 1.8);
+    if (!q) return;
+    x.globalAlpha = q;
+    const g = x.createRadialGradient(r.cx, r.cy, 0, r.cx, r.cy, p.rr*1.05);
+    const centro = p.capa > 3;
+    g.addColorStop(0, centro ? '#e9a15f' : '#2a0715');
+    g.addColorStop(.6, centro ? '#c9486f' : '#8e2a50');
+    g.addColorStop(1, '#ee8fb0');
+    x.beginPath();
+    p.pts.forEach((pt, i) => i ? x.lineTo(...pt) : x.moveTo(...pt));
+    x.fillStyle = g; x.fill();
+    x.strokeStyle = 'rgba(255,215,230,.75)'; x.lineWidth = 1; x.stroke();
+    // venitas
+    x.strokeStyle = 'rgba(255,190,215,.22)'; x.lineWidth = .6;
+    for (let j=6; j<=34; j+=4) {
+      const [bx,by] = p.pts[j];
+      x.beginPath();
+      x.moveTo(bx + (r.cx-bx)*.08, by + (r.cy-by)*.08);
+      x.lineTo(bx + (r.cx-bx)*.35, by + (r.cy-by)*.35);
+      x.stroke();
+    }
+    x.globalAlpha = 1;
+  });
+}
+
+function hoja([a, b, lado], q) {
+  if (!q) return;
+  const dx = b[0]-a[0], dy = b[1]-a[1];
+  const m = (s, k) => [a[0]+dx*s - dy*k*lado, a[1]+dy*s + dx*k*lado];
+  const arriba = curva(a, m(.3,.3), m(.7,.22), b), abajo = curva(b, m(.7,-.25), m(.3,-.25), a);
+  x.globalAlpha = q*.8;
+  x.beginPath();
+  [...arriba, ...abajo].forEach(p => x.lineTo(...p));
+  x.fillStyle = '#16301f'; x.fill();
+  x.globalAlpha = 1;
+  trazar([...arriba, ...abajo], q, '#6f9a7c', 1);
+  trazar(curva(a, m(.3,.04), m(.7,.02), b), q, '#6f9a7c', .8);
+}
+
+let inicioT = null;
+function cuadro(ms) {
+  inicioT ??= ms;
+  const t = (ms - inicioT) / 1000 * VELOCIDAD;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = innerWidth*dpr; c.height = innerHeight*dpr;
+  const e = Math.min(c.width/W, c.height/H);
+  x.setTransform(e, 0, 0, e, (c.width-W*e)/2, (c.height-H*e)/2);
+  x.lineCap = x.lineJoin = 'round';
+
+  // tallos
+  tallos.forEach((s, i) => {
+    const q = tramo(t, i*.3, 2.8);
+    [-4,0,4].forEach(d => trazar(s.map(([a,b]) => [a+d,b]), q,
+      d ? 'rgba(200,100,140,.55)' : 'rgba(110,150,110,.8)', d ? 1 : 2.5));
+  });
+  hojas.forEach((h, i) => hoja(h, tramo(t, 1.5 + i*.6, 2)));
+  rosas.forEach(r => dibujarRosa(r, t));
+
+  // zarcillos y brillitos
+  zarcillos.forEach((z, i) => trazar(z, tramo(t, 14 + i*.15, 2), 'rgba(255,200,225,.45)', 1.4));
+  chispas.forEach(s => {
+    const a = tramo(t, 16, 3) * (.5 + .5*Math.sin(t*2 + s.f));
+    x.fillStyle = `rgba(255,225,235,${a})`;
+    x.fillRect(s.x - s.r, s.y - .4, s.r*2, .8);
+    x.fillRect(s.x - .4, s.y - s.r, .8, s.r*2);
+  });
+
+  // mensaje
+  x.textAlign = 'center';
+  MENSAJE.forEach((linea, i) => {
+    x.fillStyle = `rgba(255,220,232,${tramo(t, 18 + i*1.5, 2)})`;
+    x.font = `italic ${i ? 22 : 34}px Georgia, serif`;
+    x.fillText(linea, W/2, 735 + i*36, W - 30);
+  });
+
+  // efecto de líneas tipo pantalla
+  x.setTransform(1,0,0,1,0,0);
+  x.fillStyle = 'rgba(0,0,0,.28)';
+  for (let y=0; y<c.height; y+=3*dpr) x.fillRect(0, y, c.width, dpr);
+
+  requestAnimationFrame(cuadro);
+}
+c.onclick = () => inicioT = null;   // clic para repetir
+requestAnimationFrame(cuadro);
+</script>
+</body>
+</html>
